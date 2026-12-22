@@ -5,7 +5,7 @@ import { createEnvFileContent } from "../src/runner.js";
 const TEST_KEY =
   "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const ENCRYPTED_FIXTURE =
-  "7f6ffd643c4121048bd2a2c0:7505996117113a1afdad9d95550fa75a:1b8f4165b6001e2553db8cdc08db9f4517c600bcfc644ba9b99762e20a";
+  "00112233445566778899aabb:37a22026416ffd7e5c54c26028c92ebb:d9235cfd6798d923f4848d646fd15b3a957c56f623f28b45749af3dbca";
 
 describe("Worker environment decryption", () => {
   const originalKey = process.env.DEPLOYFLOW_ENV_ENCRYPTION_KEY;
