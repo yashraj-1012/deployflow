@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { asyncRoute } from "../lib/async-route.js";
+import { getRouteParam } from "../lib/route-param.js";
 
 const router = Router();
 
@@ -18,8 +19,9 @@ const updateProjectSchema = createProjectSchema.partial();
 router.get(
   "/workspace/:workspaceId",
   asyncRoute(async (req, res) => {
+    const workspaceId = getRouteParam(req, "workspaceId");
     const workspace = await prisma.workspace.findUnique({
-      where: { id: req.params.workspaceId },
+      where: { id: workspaceId },
       select: { id: true },
     });
     if (!workspace) {
@@ -28,7 +30,7 @@ router.get(
     }
 
     const projects = await prisma.project.findMany({
-      where: { workspaceId: req.params.workspaceId },
+      where: { workspaceId },
       orderBy: { updatedAt: "desc" },
       include: {
         _count: { select: { deployments: true } },
@@ -42,6 +44,7 @@ router.get(
 router.post(
   "/workspace/:workspaceId",
   asyncRoute(async (req, res) => {
+    const workspaceId = getRouteParam(req, "workspaceId");
     const parsed = createProjectSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: "VALIDATION_ERROR", details: parsed.error.flatten() });
@@ -49,7 +52,7 @@ router.post(
     }
 
     const workspace = await prisma.workspace.findUnique({
-      where: { id: req.params.workspaceId },
+      where: { id: workspaceId },
       select: { id: true },
     });
     if (!workspace) {
@@ -58,7 +61,7 @@ router.post(
     }
 
     const project = await prisma.project.create({
-      data: { ...parsed.data, workspaceId: req.params.workspaceId },
+      data: { ...parsed.data, workspaceId },
     });
     res.status(201).json({ data: project });
   }),
@@ -67,8 +70,9 @@ router.post(
 router.get(
   "/:projectId",
   asyncRoute(async (req, res) => {
+    const projectId = getRouteParam(req, "projectId");
     const project = await prisma.project.findUnique({
-      where: { id: req.params.projectId },
+      where: { id: projectId },
       include: {
         deployments: { orderBy: { createdAt: "desc" } },
         _count: { select: { deployments: true } },
@@ -85,6 +89,7 @@ router.get(
 router.patch(
   "/:projectId",
   asyncRoute(async (req, res) => {
+    const projectId = getRouteParam(req, "projectId");
     const parsed = updateProjectSchema.safeParse(req.body);
     if (!parsed.success || Object.keys(req.body ?? {}).length === 0) {
       res.status(400).json({
@@ -95,7 +100,7 @@ router.patch(
     }
 
     const existing = await prisma.project.findUnique({
-      where: { id: req.params.projectId },
+      where: { id: projectId },
       select: { id: true },
     });
     if (!existing) {
@@ -104,7 +109,7 @@ router.patch(
     }
 
     const project = await prisma.project.update({
-      where: { id: req.params.projectId },
+      where: { id: projectId },
       data: parsed.data,
     });
     res.json({ data: project });
@@ -114,8 +119,9 @@ router.patch(
 router.delete(
   "/:projectId",
   asyncRoute(async (req, res) => {
+    const projectId = getRouteParam(req, "projectId");
     const existing = await prisma.project.findUnique({
-      where: { id: req.params.projectId },
+      where: { id: projectId },
       select: { id: true },
     });
     if (!existing) {
@@ -123,7 +129,7 @@ router.delete(
       return;
     }
 
-    await prisma.project.delete({ where: { id: req.params.projectId } });
+    await prisma.project.delete({ where: { id: projectId } });
     res.status(204).send();
   }),
 );
