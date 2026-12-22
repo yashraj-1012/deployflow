@@ -2,7 +2,10 @@ import "dotenv/config";
 import cors from "cors";
 import express from "express";
 import helmet from "helmet";
+import { Prisma } from "@prisma/client";
 import type { HealthResponse } from "@deployflow/shared";
+import workspacesRouter from "./routes/workspaces.js";
+import projectsRouter from "./routes/projects.js";
 
 const app = express();
 const port = Number(process.env.PORT ?? 4000);
@@ -15,10 +18,40 @@ app.get("/api/health", (_req, res) => {
   const payload: HealthResponse = {
     status: "ok",
     service: "deployflow-api",
-    timestamp: new Date().toISOString()
+    timestamp: new Date().toISOString(),
   };
   res.status(200).json(payload);
 });
+
+app.use("/api/workspaces", workspacesRouter);
+app.use("/api/projects", projectsRouter);
+
+app.use((req, res) => {
+  res.status(404).json({ error: "ROUTE_NOT_FOUND", path: req.path });
+});
+
+app.use(
+  (
+    error: unknown,
+    _req: express.Request,
+    res: express.Response,
+    _next: express.NextFunction,
+  ) => {
+    if (error instanceof Prisma.PrismaClientKnownRequestError) {
+      if (error.code === "P2025") {
+        res.status(404).json({ error: "RESOURCE_NOT_FOUND" });
+        return;
+      }
+      if (error.code === "P2003") {
+        res.status(409).json({ error: "RELATED_RESOURCE_CONFLICT" });
+        return;
+      }
+    }
+
+    console.error("API request failed:", error);
+    res.status(500).json({ error: "INTERNAL_SERVER_ERROR" });
+  },
+);
 
 app.listen(port, () => {
   console.log(`DeployFlow API listening on http://localhost:${port}`);
