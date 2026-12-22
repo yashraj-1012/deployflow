@@ -100,7 +100,7 @@ function parseExposedPort(raw: string): number {
   let ports: Record<string, unknown>;
   try { ports = JSON.parse(raw) as Record<string, unknown>; }
   catch { throw new Error("Could not read exposed ports from the built image."); }
-  const candidates = Object.keys(ports).filter((key) => /^\\d+\\/tcp$/.test(key));
+  const candidates = Object.keys(ports).filter((key) => /^\d+\/tcp$/.test(key));
   if (candidates.length !== 1) {
     throw new Error(candidates.length === 0
       ? "The image does not declare an exposed TCP port. Add EXPOSE <port> to its Dockerfile."
@@ -142,11 +142,11 @@ export async function runDeploymentContainer(deploymentId: string, imageId: stri
     "--publish", `127.0.0.1::${containerPort}/tcp`,
     imageId,
   ], tmpdir());
-  const containerId = started.output.trim().split(/\\s+/)[0];
+  const containerId = started.output.trim().split(/\s+/)[0];
   if (!/^[a-f0-9]{12,64}$/i.test(containerId)) throw new Error("Docker did not return a valid container ID.");
   try {
     const mapped = await runCommand("docker", ["port", containerId, `${containerPort}/tcp`], tmpdir());
-    const match = mapped.output.trim().match(/:(\\d+)$/);
+    const match = mapped.output.trim().match(/:(\d+)$/);
     if (!match) throw new Error("Docker did not return a mapped host port.");
     const hostPort = Number(match[1]);
     await waitForTcp(hostPort);
