@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { asyncRoute } from "../lib/async-route.js";
+import { getRouteParam } from "../lib/route-param.js";
 
 const router = Router();
 
@@ -39,8 +40,9 @@ router.post(
 router.get(
   "/:workspaceId",
   asyncRoute(async (req, res) => {
+    const workspaceId = getRouteParam(req, "workspaceId");
     const workspace = await prisma.workspace.findUnique({
-      where: { id: req.params.workspaceId },
+      where: { id: workspaceId },
       include: {
         projects: { orderBy: { createdAt: "desc" } },
         _count: { select: { projects: true } },
@@ -59,6 +61,7 @@ router.get(
 router.patch(
   "/:workspaceId",
   asyncRoute(async (req, res) => {
+    const workspaceId = getRouteParam(req, "workspaceId");
     const parsed = updateWorkspaceSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: "VALIDATION_ERROR", details: parsed.error.flatten() });
@@ -66,7 +69,7 @@ router.patch(
     }
 
     const existing = await prisma.workspace.findUnique({
-      where: { id: req.params.workspaceId },
+      where: { id: workspaceId },
       select: { id: true },
     });
     if (!existing) {
@@ -75,7 +78,7 @@ router.patch(
     }
 
     const workspace = await prisma.workspace.update({
-      where: { id: req.params.workspaceId },
+      where: { id: workspaceId },
       data: parsed.data,
     });
     res.json({ data: workspace });
@@ -85,8 +88,9 @@ router.patch(
 router.delete(
   "/:workspaceId",
   asyncRoute(async (req, res) => {
+    const workspaceId = getRouteParam(req, "workspaceId");
     const existing = await prisma.workspace.findUnique({
-      where: { id: req.params.workspaceId },
+      where: { id: workspaceId },
       select: { id: true },
     });
     if (!existing) {
@@ -94,7 +98,7 @@ router.delete(
       return;
     }
 
-    await prisma.workspace.delete({ where: { id: req.params.workspaceId } });
+    await prisma.workspace.delete({ where: { id: workspaceId } });
     res.status(204).send();
   }),
 );
