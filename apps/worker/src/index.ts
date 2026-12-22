@@ -1,9 +1,15 @@
-import "dotenv/config";
-import IORedis from "ioredis";
+import dotenv from "dotenv";
+import { resolve } from "node:path";
+import { Redis } from "ioredis";
 import { Queue } from "bullmq";
 
-const connection = new IORedis(process.env.REDIS_URL ?? "redis://localhost:6379", {
-  maxRetriesPerRequest: null
+// The worker runs from apps/worker, so load its local .env first and then
+// fall back to the repository-root .env used by Docker Compose and the backend.
+dotenv.config({ path: resolve(process.cwd(), ".env") });
+dotenv.config({ path: resolve(process.cwd(), "../../.env"), override: false });
+
+const connection = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", {
+  maxRetriesPerRequest: null,
 });
 
 const deploymentQueue = new Queue("deployment-queue", { connection });
