@@ -47,6 +47,7 @@ model Deployment {
   status      DeploymentStatus @default(QUEUED)
   commitSha   String?
   imageDigest String?
+  githubDeliveryId String? @unique
   startedAt   DateTime?
   finishedAt  DateTime?
   createdAt   DateTime         @default(now())
