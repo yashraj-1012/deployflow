@@ -15,6 +15,7 @@ export interface Workspace {
 export interface Deployment {
   id: string;
   status: "QUEUED" | "BUILDING" | "BUILT" | "DEPLOYING" | "SUCCESS" | "FAILED" | "CANCELLED";
+  commitSha?: string | null;
   deploymentUrl?: string | null;
   containerPort?: number | null;
   hostPort?: number | null;
