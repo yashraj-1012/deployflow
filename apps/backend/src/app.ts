@@ -2,6 +2,7 @@ import "dotenv/config";
 import cors from "cors";
 import express from "express";
 import helmet from "helmet";
+import { resolve } from "node:path";
 import { Prisma } from "@prisma/client";
 import type { HealthResponse } from "@deployflow/shared";
 import workspacesRouter from "./routes/workspaces.js";
@@ -29,6 +30,14 @@ app.use("/api/workspaces", workspacesRouter);
 app.use("/api/projects", projectsRouter);
 app.use("/api/github", githubRouter);
 app.use("/api/webhooks", webhooksRouter);
+
+const frontendDist = resolve(process.cwd(), "apps/frontend/dist");
+app.use(express.static(frontendDist));
+app.get(/^(?!\/api\/).*/, (_req, res) => {
+  res.sendFile(resolve(frontendDist, "index.html"), (error) => {
+    if (error) res.status(404).json({ error: "FRONTEND_NOT_FOUND" });
+  });
+});
 
 app.use((req, res) => {
   res.status(404).json({ error: "ROUTE_NOT_FOUND", path: req.path });
