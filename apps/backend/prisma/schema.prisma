@@ -36,6 +36,7 @@ model Project {
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
   @@index([workspaceId])
+  environmentVariables ProjectEnvironmentVariable[]
 }
 
 model Deployment {
@@ -56,4 +57,18 @@ model Deployment {
   createdAt        DateTime         @default(now())
   @@index([projectId, createdAt])
   @@index([status])
+}
+
+model ProjectEnvironmentVariable {
+  id            String   @id @default(cuid())
+  projectId     String
+  key           String
+  encryptedValue String
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, key])
+  @@index([projectId])
 }

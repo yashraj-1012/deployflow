@@ -1,4 +1,12 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest";
 import request from "supertest";
 import { app } from "../src/app.js";
 import { prisma } from "../src/lib/prisma.js";
@@ -39,7 +47,9 @@ describe("DeployFlow API integration", () => {
     expect(created.status).toBe(201);
     expect(created.body.data.name).toBe("QA Workspace");
 
-    const retrieved = await request(app).get("/api/workspaces/" + created.body.data.id);
+    const retrieved = await request(app).get(
+      "/api/workspaces/" + created.body.data.id,
+    );
     expect(retrieved.status).toBe(200);
     expect(retrieved.body.data.id).toBe(created.body.data.id);
     await prisma.workspace.delete({ where: { id: created.body.data.id } });
@@ -64,7 +74,9 @@ describe("DeployFlow API integration", () => {
     expect(created.status).toBe(201);
     const projectId = created.body.data.id as string;
 
-    const listed = await request(app).get("/api/projects/workspace/" + workspaceId);
+    const listed = await request(app).get(
+      "/api/projects/workspace/" + workspaceId,
+    );
     expect(listed.status).toBe(200);
     expect(listed.body.data).toEqual(
       expect.arrayContaining([expect.objectContaining({ id: projectId })]),
@@ -90,7 +102,9 @@ describe("DeployFlow API integration", () => {
   });
 
   it("returns 404 when a project does not exist", async () => {
-    const response = await request(app).get("/api/projects/nonexistent-project");
+    const response = await request(app).get(
+      "/api/projects/nonexistent-project",
+    );
     expect(response.status).toBe(404);
     expect(response.body.error).toBe("PROJECT_NOT_FOUND");
   });
@@ -107,5 +121,80 @@ describe("DeployFlow API integration", () => {
       .send({});
     expect(response.status).toBe(400);
     expect(response.body.error).toBe("VALIDATION_ERROR");
+  });
+
+  it("creates, lists, updates, and deletes encrypted project environment variables", async () => {
+    const created = await request(app)
+      .post("/api/projects/workspace/" + workspaceId)
+      .send({
+        name: "Environment Variable Test Project",
+        repository: "yashraj-1012/deployflow",
+        branch: "main",
+      });
+
+    expect(created.status).toBe(201);
+
+    const projectId = created.body.data.id as string;
+    const secret = "integration-test-secret-123";
+
+    const added = await request(app)
+      .post(`/api/projects/${projectId}/env`)
+      .send({ key: "API_SECRET", value: secret });
+
+    expect(added.status).toBe(200);
+    expect(added.body.data.key).toBe("API_SECRET");
+    expect(added.body.data.maskedValue).toBe("••••••••");
+    expect(JSON.stringify(added.body)).not.toContain(secret);
+    expect(JSON.stringify(added.body)).not.toContain("encryptedValue");
+
+    const stored = await prisma.projectEnvironmentVariable.findUnique({
+      where: {
+        projectId_key: {
+          projectId,
+          key: "API_SECRET",
+        },
+      },
+    });
+
+    expect(stored).not.toBeNull();
+    expect(stored?.encryptedValue).not.toBe(secret);
+
+    const listed = await request(app).get(`/api/projects/${projectId}/env`);
+
+    expect(listed.status).toBe(200);
+    expect(listed.body.data).toHaveLength(1);
+    expect(listed.body.data[0].key).toBe("API_SECRET");
+    expect(JSON.stringify(listed.body)).not.toContain(secret);
+
+    const updatedSecret = "updated-integration-secret";
+
+    const updated = await request(app)
+      .post(`/api/projects/${projectId}/env`)
+      .send({ key: "API_SECRET", value: updatedSecret });
+
+    expect(updated.status).toBe(200);
+
+    const updatedStored = await prisma.projectEnvironmentVariable.findUnique({
+      where: {
+        projectId_key: {
+          projectId,
+          key: "API_SECRET",
+        },
+      },
+    });
+
+    expect(updatedStored?.encryptedValue).not.toBe(stored?.encryptedValue);
+
+    const deleted = await request(app).delete(
+      `/api/projects/${projectId}/env/API_SECRET`,
+    );
+
+    expect(deleted.status).toBe(204);
+
+    const remaining = await prisma.projectEnvironmentVariable.findMany({
+      where: { projectId },
+    });
+
+    expect(remaining).toHaveLength(0);
   });
 });
