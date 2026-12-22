@@ -38,6 +38,14 @@ app.use(
     res: express.Response,
     _next: express.NextFunction,
   ) => {
+    if (error instanceof Error && "statusCode" in error) {
+      const statusCode = Number((error as Error & { statusCode: number }).statusCode);
+      if ([404, 429, 502].includes(statusCode)) {
+        res.status(statusCode).json({ error: error.message });
+        return;
+      }
+    }
+
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
       if (error.code === "P2025") {
         res.status(404).json({ error: "RESOURCE_NOT_FOUND" });
