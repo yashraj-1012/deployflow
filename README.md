@@ -9,7 +9,9 @@ A full-stack deployment management platform integrating GitHub, Docker and CI/CD
 - Verified GitHub push webhooks with delivery-id idempotency.
 - BullMQ/Redis deployment queue and a worker.
 - Worker fetches an exact public Git commit and builds its root Dockerfile into a local image.
-- Build output is retained (last 64 KiB) with deployment state and image ID.
+- Build output is retained (last 64 KiB) with deployment state and local Docker image ID.
+- Worker launches the built image as a managed local container, allocates a loopback-only host port, and waits for its TCP port to become reachable.
+- Successful deployments persist container ID, exposed port, host port, and a local deployment URL; the dashboard links to that URL.
 
 ## Local setup
 
@@ -30,4 +32,4 @@ QUEUED -> BUILDING -> BUILT -> DEPLOYING -> SUCCESS
                    -> FAILED
 ```
 
-At this stage, the worker builds an image and records its image ID. Starting containers, health checks, traffic routing, rollback, and production-grade runner isolation are the next stages.
+The worker builds an image, starts a container, and verifies TCP readiness on its exposed port. The generated URL is local to the machine running the Docker daemon (127.0.0.1); it is not public internet hosting. HTTP-level health checks, traffic routing, rollback, environment-variable configuration, and production-grade runner isolation remain future work.
