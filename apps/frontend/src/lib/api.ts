@@ -84,3 +84,34 @@ export async function createProject(
   );
   return result.data;
 }
+
+export interface GitHubRepository {
+  name: string;
+  fullName: string;
+  private: boolean;
+  description: string | null;
+  htmlUrl: string;
+  defaultBranch: string;
+}
+
+export interface GitHubBranch {
+  name: string;
+  commitSha: string;
+  protected: boolean;
+}
+
+export async function getGitHubRepository(repository: string) {
+  const [owner, name] = repository.split("/");
+  const result = await request<ApiEnvelope<GitHubRepository>>(
+    `/github/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}`,
+  );
+  return result.data;
+}
+
+export async function getGitHubBranches(repository: string) {
+  const [owner, name] = repository.split("/");
+  const result = await request<ApiEnvelope<GitHubBranch[]>>(
+    `/github/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/branches`,
+  );
+  return result.data;
+}
