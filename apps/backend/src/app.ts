@@ -7,11 +7,13 @@ import type { HealthResponse } from "@deployflow/shared";
 import workspacesRouter from "./routes/workspaces.js";
 import projectsRouter from "./routes/projects.js";
 import githubRouter from "./routes/github.js";
+import webhooksRouter from "./routes/webhooks.js";
 
 export const app = express();
 
 app.use(helmet());
 app.use(cors({ origin: process.env.CORS_ORIGIN ?? "http://localhost:5173" }));
+app.use("/api/webhooks", express.raw({ type: "application/json", limit: "1mb" }));
 app.use(express.json({ limit: "1mb" }));
 
 app.get("/api/health", (_req, res) => {
@@ -26,6 +28,7 @@ app.get("/api/health", (_req, res) => {
 app.use("/api/workspaces", workspacesRouter);
 app.use("/api/projects", projectsRouter);
 app.use("/api/github", githubRouter);
+app.use("/api/webhooks", webhooksRouter);
 
 app.use((req, res) => {
   res.status(404).json({ error: "ROUTE_NOT_FOUND", path: req.path });
