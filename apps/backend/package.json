@@ -8,8 +8,8 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",
-    "db:generate": "prisma generate --schema ../../prisma/schema.prisma",
-    "db:migrate": "prisma migrate dev --schema ../../prisma/schema.prisma"
+    "db:generate": "prisma generate --schema prisma/schema.prisma",
+    "db:migrate": "prisma migrate dev --schema prisma/schema.prisma"
   },
   "dependencies": {
     "@deployflow/shared": "workspace:*",
