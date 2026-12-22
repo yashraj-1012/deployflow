@@ -1,0 +1,17 @@
+{
+  "name": "deployflow",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@10.0.0",
+  "scripts": {
+    "dev:backend": "pnpm --filter @deployflow/backend dev",
+    "dev:worker": "pnpm --filter @deployflow/worker dev",
+    "dev:frontend": "pnpm --filter @deployflow/frontend dev",
+    "typecheck": "pnpm -r typecheck",
+    "db:generate": "pnpm --filter @deployflow/backend db:generate",
+    "db:migrate": "pnpm --filter @deployflow/backend db:migrate"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3"
+  }
+}
