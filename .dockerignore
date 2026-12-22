@@ -1,0 +1,21 @@
+# Dependencies and generated output
+node_modules
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+
+# Git and local tooling
+.git
+.gitignore
+.vscode
+.idea
+
+# Tests and coverage are not required in the runtime image
+**/coverage
