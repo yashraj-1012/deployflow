@@ -36,6 +36,7 @@ function formatTime(value: string | null | undefined) {
 
 function deploymentLabel(status?: string) {
   if (!status) return "Not deployed";
+  if (status === "BUILT") return "Built";
   return status.charAt(0) + status.slice(1).toLowerCase();
 }
 
@@ -260,7 +261,7 @@ export default function App() {
                       <tr key={project.id}>
                         <td><b>{project.name}</b><small>{project.repository}</small></td>
                         <td><span className="branch"><GitBranch size={12} />{project.branch}</span></td>
-                        <td><span className={`status ${statusClass}`}>{status}</span><small>{formatTime(latest?.createdAt)}</small></td>
+                        <td><span className={`status ${statusClass}`}>{status}</span><small>{formatTime(latest?.createdAt)}</small>{latest?.deploymentUrl && <small><a href={latest.deploymentUrl} target="_blank" rel="noreferrer">Open deployment ↗</a></small>}</td>
                         <td>{project._count?.deployments ?? project.deployments.length}</td>
                       </tr>
                     );
