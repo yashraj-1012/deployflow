@@ -46,6 +46,10 @@ model Deployment {
   commitSha        String?
   imageDigest      String?
   buildLogs        String?
+  containerId      String?
+  containerPort    Int?
+  hostPort         Int?
+  deploymentUrl    String?
   githubDeliveryId String?          @unique
   startedAt        DateTime?
   finishedAt       DateTime?
