@@ -87,3 +87,72 @@ export async function buildDeploymentImage(input: BuildInput): Promise<BuildResu
     await rm(workdir, { recursive: true, force: true });
   }
 }
+
+
+export interface RuntimeResult {
+  containerId: string;
+  containerPort: number;
+  hostPort: number;
+  url: string;
+}
+
+function parseExposedPort(raw: string): number {
+  let ports: Record<string, unknown>;
+  try { ports = JSON.parse(raw) as Record<string, unknown>; }
+  catch { throw new Error("Could not read exposed ports from the built image."); }
+  const candidates = Object.keys(ports).filter((key) => /^\\d+\\/tcp$/.test(key));
+  if (candidates.length !== 1) {
+    throw new Error(candidates.length === 0
+      ? "The image does not declare an exposed TCP port. Add EXPOSE <port> to its Dockerfile."
+      : "The image exposes multiple TCP ports. DeployFlow currently requires exactly one exposed TCP port.");
+  }
+  const port = Number(candidates[0].split("/")[0]);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error("The image declares an invalid exposed port.");
+  return port;
+}
+
+async function waitForTcp(hostPort: number, timeoutMs = 30_000): Promise<void> {
+  const net = await import("node:net");
+  const started = Date.now();
+  while (Date.now() - started < timeoutMs) {
+    const connected = await new Promise<boolean>((resolve) => {
+      const socket = net.createConnection({ host: "127.0.0.1", port: hostPort });
+      socket.setTimeout(1_000);
+      socket.once("connect", () => { socket.destroy(); resolve(true); });
+      socket.once("error", () => { socket.destroy(); resolve(false); });
+      socket.once("timeout", () => { socket.destroy(); resolve(false); });
+    });
+    if (connected) return;
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+  }
+  throw new Error(`Container did not open its mapped port ${hostPort} within ${timeoutMs / 1000} seconds.`);
+}
+
+export async function runDeploymentContainer(deploymentId: string, imageId: string): Promise<RuntimeResult> {
+  const safeId = deploymentId.toLowerCase();
+  const containerName = `deployflow-${safeId}`;
+  const inspect = await runCommand("docker", ["image", "inspect", "--format", "{{json .Config.ExposedPorts}}", imageId], tmpdir());
+  const containerPort = parseExposedPort(inspect.output.trim());
+  await runCommand("docker", ["rm", "--force", containerName], tmpdir()).catch(() => ({ output: "" }));
+  const started = await runCommand("docker", [
+    "run", "--detach", "--name", containerName,
+    "--label", "com.deployflow.managed=true",
+    "--label", `com.deployflow.deployment=${safeId}`,
+    "--restart", "unless-stopped",
+    "--publish", `127.0.0.1::${containerPort}/tcp`,
+    imageId,
+  ], tmpdir());
+  const containerId = started.output.trim().split(/\\s+/)[0];
+  if (!/^[a-f0-9]{12,64}$/i.test(containerId)) throw new Error("Docker did not return a valid container ID.");
+  try {
+    const mapped = await runCommand("docker", ["port", containerId, `${containerPort}/tcp`], tmpdir());
+    const match = mapped.output.trim().match(/:(\\d+)$/);
+    if (!match) throw new Error("Docker did not return a mapped host port.");
+    const hostPort = Number(match[1]);
+    await waitForTcp(hostPort);
+    return { containerId, containerPort, hostPort, url: `http://localhost:${hostPort}` };
+  } catch (error) {
+    await runCommand("docker", ["rm", "--force", containerId], tmpdir()).catch(() => ({ output: "" }));
+    throw error;
+  }
+}
