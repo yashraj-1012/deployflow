@@ -26,6 +26,7 @@ import {
 } from "./lib/api";
 
 type ModalMode = "project" | "workspace" | null;
+type View = "overview" | "deployments" | "projects" | "monitoring";
 
 function formatTime(value: string | null | undefined) {
   if (!value) return "No deployments yet";
@@ -41,6 +42,7 @@ function deploymentLabel(status?: string) {
 }
 
 export default function App() {
+  const [view, setView] = useState<View>("overview");
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState("");
@@ -187,11 +189,11 @@ export default function App() {
             <option key={workspace.id} value={workspace.id}>{workspace.name}</option>
           ))}
         </select>
-        <nav>
-          <a className="active"><Box size={17} />Overview</a>
-          <a><Rocket size={17} />Deployments</a>
-          <a><GitBranch size={17} />Projects</a>
-          <a><Activity size={17} />Monitoring</a>
+        <nav aria-label="Main navigation">
+          <button className={view === "overview" ? "nav-link active" : "nav-link"} onClick={() => setView("overview")}><Box size={17} />Overview</button>
+          <button className={view === "deployments" ? "nav-link active" : "nav-link"} onClick={() => setView("deployments")}><Rocket size={17} />Deployments</button>
+          <button className={view === "projects" ? "nav-link active" : "nav-link"} onClick={() => setView("projects")}><GitBranch size={17} />Projects</button>
+          <button className={view === "monitoring" ? "nav-link active" : "nav-link"} onClick={() => setView("monitoring")}><Activity size={17} />Monitoring</button>
         </nav>
         <div className="sidebar-bottom">
           <a><Settings2 size={17} />Settings</a>
@@ -205,9 +207,9 @@ export default function App() {
       <section className="content">
         <header>
           <div>
-            <p className="eyebrow">WORKSPACE / OVERVIEW</p>
-            <h1>Good evening, Yashraj <span>✦</span></h1>
-            <p className="muted">Live project information from your DeployFlow API.</p>
+            <p className="eyebrow">WORKSPACE / {view.toUpperCase()}</p>
+            <h1>{view === "overview" ? "Good evening, Yashraj" : view === "deployments" ? "Deployments" : view === "projects" ? "Projects" : "Monitoring"} <span>✦</span></h1>
+            <p className="muted">{view === "overview" ? "Live project information from your DeployFlow API." : view === "deployments" ? "Latest deployment status across your workspace projects." : view === "projects" ? "Repositories connected to this workspace." : "Runtime visibility for your deployed applications."}</p>
           </div>
           <div className="header-actions">
             <button className="secondary" onClick={() => setModal("workspace")}><Plus size={15} />New workspace</button>
@@ -217,6 +219,7 @@ export default function App() {
 
         {error && <div className="alert" role="alert">{error}</div>}
 
+        {view === "overview" && <>
         <section className="stats">
           {stats.map(({ label, value, detail, icon: Icon }) => (
             <article key={label}>
@@ -284,6 +287,20 @@ export default function App() {
             ))}
           </article>
         </section>
+        </>}
+        {view === "deployments" && <section className="panel page-panel">
+          <div className="panel-heading"><div><h2>Latest deployments</h2><p className="muted">One latest deployment record per project.</p></div><button className="secondary" onClick={() => void loadDashboard()} disabled={loading}>Refresh <ArrowUpRight size={14} /></button></div>
+          {loading ? <div className="empty">Loading deployments…</div> : projects.filter((project) => project.deployments[0]).length === 0 ? <div className="empty"><Rocket size={22}/><b>No deployments yet</b><span>Trigger a deployment from a connected GitHub repository.</span></div> : <div className="table-wrap"><table><thead><tr><th>PROJECT</th><th>STATUS</th><th>COMMIT</th><th>CREATED</th><th>URL</th></tr></thead><tbody>{projects.filter((project) => project.deployments[0]).map((project) => { const deployment = project.deployments[0]; return <tr key={deployment.id}><td><b>{project.name}</b><small>{project.repository}</small></td><td><span className={"status " + deployment.status.toLowerCase()}>{deploymentLabel(deployment.status)}</span></td><td>{deployment.commitSha ? deployment.commitSha.slice(0, 7) : "—"}</td><td>{formatTime(deployment.createdAt)}</td><td>{deployment.deploymentUrl ? <a href={deployment.deploymentUrl} target="_blank" rel="noreferrer">Open ↗</a> : "—"}</td></tr>; })}</tbody></table></div>}
+        </section>}
+        {view === "projects" && <section className="panel page-panel">
+          <div className="panel-heading"><div><h2>Workspace projects</h2><p className="muted">All repositories registered in the selected workspace.</p></div><button className="primary" onClick={() => setModal("project")} disabled={!selectedWorkspaceId}><Plus size={15}/>New project</button></div>
+          {loading ? <div className="empty">Loading projects…</div> : projects.length === 0 ? <div className="empty"><Box size={22}/><b>No projects yet</b><span>Add a GitHub repository to get started.</span></div> : <div className="table-wrap"><table><thead><tr><th>PROJECT</th><th>REPOSITORY</th><th>BRANCH</th><th>DEPLOYMENTS</th><th>LATEST STATUS</th></tr></thead><tbody>{projects.map((project) => <tr key={project.id}><td><b>{project.name}</b></td><td>{project.repository}</td><td>{project.branch}</td><td>{project._count?.deployments ?? 0}</td><td><span className={"status " + (project.deployments[0]?.status.toLowerCase() ?? "not-deployed")}>{deploymentLabel(project.deployments[0]?.status)}</span></td></tr>)}</tbody></table></div>}
+        </section>}
+        {view === "monitoring" && <section className="panel page-panel">
+          <div className="panel-heading"><div><h2>Runtime monitoring</h2><p className="muted">Current deployment records from the DeployFlow API.</p></div><button className="secondary" onClick={() => void loadDashboard()} disabled={loading}>Refresh <ArrowUpRight size={14}/></button></div>
+          <div className="stats monitoring-stats"><article><span>Projects</span><strong>{projects.length}</strong><small>In selected workspace</small></article><article><span>Running / queued</span><strong>{activeCount}</strong><small>Latest deployment status</small></article><article><span>Successful</span><strong>{successfulCount}</strong><small>Latest deployment succeeded</small></article><article><span>Failed</span><strong>{projects.filter((project) => project.deployments[0]?.status === "FAILED").length}</strong><small>Latest deployment failed</small></article></div>
+          <div className="empty"><Activity size={22}/><b>Container metrics are not implemented yet</b><span>CPU, memory, uptime and live logs will appear here when monitoring is connected.</span></div>
+        </section>}
         <footer>DeployFlow · Live API integration</footer>
       </section>
 
