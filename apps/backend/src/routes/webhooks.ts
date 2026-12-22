@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { Router } from "express";
 import { prisma } from "../lib/prisma.js";
 import { asyncRoute } from "../lib/async-route.js";
+import { enqueueDeployment } from "../lib/deployment-queue.js";
 
 const router = Router();
 
@@ -67,10 +68,33 @@ router.post(
 
     const existing = await prisma.deployment.findUnique({
       where: { githubDeliveryId: deliveryId },
-      select: { id: true, status: true },
+      select: {
+        id: true,
+        status: true,
+        projectId: true,
+        commitSha: true,
+        project: { select: { repository: true, branch: true } },
+      },
     });
+
     if (existing) {
-      res.status(200).json({ data: { duplicate: true, deployment: existing } });
+      // Re-enqueue QUEUED deliveries safely if GitHub retries after a transient Redis failure.
+      if (existing.status === "QUEUED" && existing.commitSha) {
+        try {
+          await enqueueDeployment({
+            deploymentId: existing.id,
+            projectId: existing.projectId,
+            commitSha: existing.commitSha,
+            repository: existing.project.repository,
+            branch: existing.project.branch,
+          });
+        } catch (error) {
+          console.error("Failed to re-enqueue GitHub delivery:", error);
+          res.status(503).json({ error: "DEPLOYMENT_QUEUE_UNAVAILABLE" });
+          return;
+        }
+      }
+      res.status(200).json({ data: { duplicate: true, deployment: { id: existing.id, status: existing.status } } });
       return;
     }
 
@@ -92,6 +116,21 @@ router.post(
       },
       select: { id: true, status: true, commitSha: true, createdAt: true },
     });
+
+    try {
+      await enqueueDeployment({
+        deploymentId: deployment.id,
+        projectId: project.id,
+        commitSha,
+        repository,
+        branch,
+      });
+    } catch (error) {
+      // Keep the database record QUEUED. A GitHub retry can safely enqueue it again by job ID.
+      console.error("Failed to enqueue deployment:", error);
+      res.status(503).json({ error: "DEPLOYMENT_QUEUE_UNAVAILABLE" });
+      return;
+    }
 
     res.status(202).json({ data: { queued: true, deployment } });
   }),
