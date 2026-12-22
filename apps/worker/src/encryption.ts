@@ -1,52 +1,37 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { decryptValue } from "../src/encryption.js";
+import { createDecipheriv } from "node:crypto";
 
-const TEST_KEY =
-  "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const ALGORITHM = "aes-256-gcm";
 
-describe("Worker environment decryption", () => {
-  const originalKey = process.env.DEPLOYFLOW_ENV_ENCRYPTION_KEY;
+export function decryptValue(payload: string): string {
+  const key = process.env.DEPLOYFLOW_ENV_ENCRYPTION_KEY;
 
-  afterEach(() => {
-    if (originalKey === undefined) {
-      delete process.env.DEPLOYFLOW_ENV_ENCRYPTION_KEY;
-    } else {
-      process.env.DEPLOYFLOW_ENV_ENCRYPTION_KEY = originalKey;
-    }
-  });
+  if (!key || !/^[a-f0-9]{64}$/i.test(key)) {
+    throw new Error("Invalid deployment environment encryption key.");
+  }
 
-  it("decrypts a value encrypted with the backend key", () => {
-    process.env.DEPLOYFLOW_ENV_ENCRYPTION_KEY = TEST_KEY;
+  const parts = payload.split(":");
+  if (parts.length !== 3) {
+    throw new Error("Invalid encrypted environment-variable format.");
+  }
 
-    const encrypted =
-      "7f6ffd643c4121048bd2a2c0:7505996117113a1afdad9d95550fa75a:1b8f4165b6001e2553db8cdc08db9f4517c600bcfc644ba9b99762e20a";
+  const [ivHex, authTagHex, encryptedHex] = parts;
+  if (
+    !/^[a-f0-9]{24}$/i.test(ivHex) ||
+    !/^[a-f0-9]{32}$/i.test(authTagHex) ||
+    !/^(?:[a-f0-9]{2})*$/i.test(encryptedHex)
+  ) {
+    throw new Error("Invalid encrypted environment-variable data.");
+  }
 
-    // We will replace this with a shared encryption fixture.
-    expect(() => decryptValue(encrypted)).toThrow();
-  });
+  const decipher = createDecipheriv(
+    ALGORITHM,
+    Buffer.from(key, "hex"),
+    Buffer.from(ivHex, "hex"),
+  );
+  decipher.setAuthTag(Buffer.from(authTagHex, "hex"));
 
-  it("rejects an invalid encryption key", () => {
-    process.env.DEPLOYFLOW_ENV_ENCRYPTION_KEY = "invalid";
-
-    expect(() => decryptValue("invalid")).toThrow(
-      "Invalid deployment environment encryption key.",
-    );
-  });
-
-  it("rejects malformed encrypted data", () => {
-    process.env.DEPLOYFLOW_ENV_ENCRYPTION_KEY = TEST_KEY;
-
-    expect(() => decryptValue("invalid-payload")).toThrow(
-      "Invalid encrypted environment-variable format.",
-    );
-  });
-
-  it("detects ciphertext tampering", () => {
-    process.env.DEPLOYFLOW_ENV_ENCRYPTION_KEY = TEST_KEY;
-
-    const encrypted =
-      "7f6ffd643c4121048bd2a2c0:7505996117113a1afdad9d95550fa75a:1b8f4165b6001e2553db8cdc08db9f4517c600bcfc644ba9b99762e20a";
-
-    expect(() => decryptValue(encrypted)).toThrow();
-  });
-});
+  return Buffer.concat([
+    decipher.update(Buffer.from(encryptedHex, "hex")),
+    decipher.final(),
+  ]).toString("utf8");
+}
