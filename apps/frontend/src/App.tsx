@@ -17,6 +17,10 @@ import {
   createWorkspace,
   getProjects,
   getWorkspaces,
+  getGitHubBranches,
+  getGitHubRepository,
+  type GitHubBranch,
+  type GitHubRepository,
   type Project,
   type Workspace,
 } from "./lib/api";
@@ -47,6 +51,10 @@ export default function App() {
   const [projectName, setProjectName] = useState("");
   const [repository, setRepository] = useState("");
   const [branch, setBranch] = useState("main");
+  const [githubRepository, setGithubRepository] = useState<GitHubRepository | null>(null);
+  const [githubBranches, setGithubBranches] = useState<GitHubBranch[]>([]);
+  const [checkingRepository, setCheckingRepository] = useState(false);
+  const [repositoryMessage, setRepositoryMessage] = useState("");
 
   const selectedWorkspace = workspaces.find((item) => item.id === selectedWorkspaceId);
 
@@ -103,6 +111,27 @@ export default function App() {
     }
   }
 
+  async function verifyRepository() {
+    setCheckingRepository(true);
+    setRepositoryMessage("");
+    setGithubRepository(null);
+    setGithubBranches([]);
+    try {
+      const [details, availableBranches] = await Promise.all([
+        getGitHubRepository(repository.trim()),
+        getGitHubBranches(repository.trim()),
+      ]);
+      setGithubRepository(details);
+      setGithubBranches(availableBranches);
+      setBranch(details.defaultBranch);
+      setRepositoryMessage(`Verified public repository · ${availableBranches.length} branches found`);
+    } catch (err) {
+      setRepositoryMessage(err instanceof Error ? err.message : "Unable to verify repository.");
+    } finally {
+      setCheckingRepository(false);
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setSaving(true);
@@ -128,6 +157,9 @@ export default function App() {
       setProjectName("");
       setRepository("");
       setBranch("main");
+      setGithubRepository(null);
+      setGithubBranches([]);
+      setRepositoryMessage("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to save changes.");
     } finally {
@@ -268,8 +300,15 @@ export default function App() {
             ) : (
               <>
                 <label>Project name<input value={projectName} onChange={(event) => setProjectName(event.target.value)} minLength={2} maxLength={100} placeholder="my-web-app" required autoFocus /></label>
-                <label>GitHub repository<input value={repository} onChange={(event) => setRepository(event.target.value)} placeholder="owner/repository" pattern="[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+" required /></label>
-                <label>Branch<input value={branch} onChange={(event) => setBranch(event.target.value)} maxLength={250} required /></label>
+                <label>GitHub repository<input value={repository} onChange={(event) => { setRepository(event.target.value); setGithubRepository(null); setGithubBranches([]); setRepositoryMessage(""); }} placeholder="owner/repository" pattern="[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+" required /></label>
+                <button type="button" className="secondary" onClick={() => void verifyRepository()} disabled={checkingRepository || !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository.trim())}>{checkingRepository ? "Checking GitHub…" : "Verify repository"}</button>
+                {repositoryMessage && <p className="muted" role="status">{repositoryMessage}</p>}
+                {githubRepository && <p className="muted"> <a href={githubRepository.htmlUrl} target="_blank" rel="noreferrer">{githubRepository.fullName}</a>{githubRepository.description ? ` · ${githubRepository.description}` : ""}</p>}
+                {githubBranches.length > 0 ? (
+                  <label>Branch<select value={branch} onChange={(event) => setBranch(event.target.value)}>{githubBranches.map((item) => <option key={item.name} value={item.name}>{item.name}{item.protected ? " · protected" : ""}</option>)}</select></label>
+                ) : (
+                  <label>Branch<input value={branch} onChange={(event) => setBranch(event.target.value)} maxLength={250} required /></label>
+                )}
               </>
             )}
             <div className="modal-actions"><button type="button" className="secondary" onClick={() => setModal(null)}>Cancel</button><button className="primary" type="submit" disabled={saving}>{saving ? "Saving…" : modal === "workspace" ? "Create workspace" : "Create project"}</button></div>
