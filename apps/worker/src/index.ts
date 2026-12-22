@@ -3,9 +3,16 @@ import { resolve } from "node:path";
 import { Redis } from "ioredis";
 import { Worker, type Job } from "bullmq";
 import { PrismaClient } from "@prisma/client";
-import type { DeploymentJobData } from "../../backend/src/lib/deployment-queue.js";
 
 // Load the worker-local environment first, then fall back to the repository root.
+
+interface DeploymentJobData {
+  deploymentId: string;
+  projectId: string;
+  commitSha: string;
+  repository: string;
+  branch: string;
+}
 dotenv.config({ path: resolve(process.cwd(), ".env") });
 dotenv.config({ path: resolve(process.cwd(), "../../.env"), override: false });
 
