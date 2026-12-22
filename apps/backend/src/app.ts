@@ -6,6 +6,7 @@ import { Prisma } from "@prisma/client";
 import type { HealthResponse } from "@deployflow/shared";
 import workspacesRouter from "./routes/workspaces.js";
 import projectsRouter from "./routes/projects.js";
+import githubRouter from "./routes/github.js";
 
 export const app = express();
 
@@ -24,6 +25,7 @@ app.get("/api/health", (_req, res) => {
 
 app.use("/api/workspaces", workspacesRouter);
 app.use("/api/projects", projectsRouter);
+app.use("/api/github", githubRouter);
 
 app.use((req, res) => {
   res.status(404).json({ error: "ROUTE_NOT_FOUND", path: req.path });
