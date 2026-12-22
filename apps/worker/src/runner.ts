@@ -209,7 +209,7 @@ async function waitForTcp(hostPort: number, timeoutMs = 30_000): Promise<void> {
   );
 }
 
-function createEnvFileContent(environment: Record<string, string>): string {
+export function createEnvFileContent(environment: Record<string, string>): string {
   const entries = Object.entries(environment);
 
   for (const [key, value] of entries) {
