@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { Redis } from "ioredis";
 import { Worker, type Job } from "bullmq";
 import { PrismaClient } from "@prisma/client";
-import { buildDeploymentImage } from "./runner.js";
+import { buildDeploymentImage, runDeploymentContainer } from "./runner.js";
 
 dotenv.config({ path: resolve(process.cwd(), ".env") });
 dotenv.config({ path: resolve(process.cwd(), "../../.env"), override: false });
@@ -21,6 +21,20 @@ const worker = new Worker<DeploymentJobData>("deployment-queue", async (job: Job
     const result = await buildDeploymentImage({ deploymentId, repository, commitSha });
     await prisma.deployment.update({ where: { id: deploymentId }, data: { status: "BUILT", imageDigest: result.imageId, buildLogs: result.logs } });
     console.log(`Image built for deployment ${deploymentId}: ${result.imageId}`);
+    await prisma.deployment.update({ where: { id: deploymentId }, data: { status: "DEPLOYING" } });
+    const runtime = await runDeploymentContainer(deploymentId, result.imageId);
+    await prisma.deployment.update({
+      where: { id: deploymentId },
+      data: {
+        status: "SUCCESS",
+        containerId: runtime.containerId,
+        containerPort: runtime.containerPort,
+        hostPort: runtime.hostPort,
+        deploymentUrl: runtime.url,
+        finishedAt: new Date(),
+      },
+    });
+    console.log(`Deployment ${deploymentId} is healthy at ${runtime.url}`);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown build error";
     await prisma.deployment.update({ where: { id: deploymentId }, data: { status: "FAILED", buildLogs: message.slice(-64 * 1024), finishedAt: new Date() } });
