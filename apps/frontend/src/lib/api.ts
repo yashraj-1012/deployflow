@@ -154,3 +154,14 @@ export async function getDeployment(deploymentId: string) {
   );
   return result.data;
 }
+
+export async function rollbackDeployment(deploymentId: string) {
+  const result = await request<ApiEnvelope<{
+    deploymentId: string;
+    rollbackFromDeploymentId: string;
+    status: Deployment["status"];
+  }>>(`/deployments/${encodeURIComponent(deploymentId)}/rollback`, {
+    method: "POST",
+  });
+  return result.data;
+}
