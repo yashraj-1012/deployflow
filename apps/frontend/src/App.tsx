@@ -17,10 +17,13 @@ import {
   createWorkspace,
   getProjects,
   getWorkspaces,
+  getDeployments,
+  getDeployment,
   getGitHubBranches,
   getGitHubRepository,
   type GitHubBranch,
   type GitHubRepository,
+  type Deployment,
   type Project,
   type Workspace,
 } from "./lib/api";
@@ -45,6 +48,11 @@ export default function App() {
   const [view, setView] = useState<View>("overview");
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
+  const [deployments, setDeployments] = useState<Deployment[]>([]);
+  const [selectedDeployment, setSelectedDeployment] = useState<Deployment | null>(null);
+  const [statusFilter, setStatusFilter] = useState("");
+  const [projectFilter, setProjectFilter] = useState("");
+  const [loadingDeployment, setLoadingDeployment] = useState(false);
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -82,6 +90,37 @@ export default function App() {
   useEffect(() => {
     void loadDashboard();
   }, [loadDashboard]);
+
+
+  useEffect(() => {
+    if (view !== "deployments" || !selectedWorkspaceId) return;
+    let cancelled = false;
+    setLoading(true);
+    getDeployments(selectedWorkspaceId, {
+      status: statusFilter ? statusFilter as Deployment["status"] : undefined,
+      projectId: projectFilter || undefined,
+      limit: 100,
+    }).then((result) => {
+      if (!cancelled) setDeployments(result.deployments);
+    }).catch((err) => {
+      if (!cancelled) setError(err instanceof Error ? err.message : "Unable to load deployment history.");
+    }).finally(() => {
+      if (!cancelled) setLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [view, selectedWorkspaceId, statusFilter, projectFilter]);
+
+  async function openDeployment(deploymentId: string) {
+    setLoadingDeployment(true);
+    setError("");
+    try {
+      setSelectedDeployment(await getDeployment(deploymentId));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to load deployment details.");
+    } finally {
+      setLoadingDeployment(false);
+    }
+  }
 
   const activeCount = projects.filter((project) =>
     ["QUEUED", "BUILDING", "DEPLOYING"].includes(project.deployments[0]?.status ?? ""),
@@ -289,8 +328,36 @@ export default function App() {
         </section>
         </>}
         {view === "deployments" && <section className="panel page-panel">
-          <div className="panel-heading"><div><h2>Latest deployments</h2><p className="muted">One latest deployment record per project.</p></div><button className="secondary" onClick={() => void loadDashboard()} disabled={loading}>Refresh <ArrowUpRight size={14} /></button></div>
-          {loading ? <div className="empty">Loading deployments…</div> : projects.filter((project) => project.deployments[0]).length === 0 ? <div className="empty"><Rocket size={22}/><b>No deployments yet</b><span>Trigger a deployment from a connected GitHub repository.</span></div> : <div className="table-wrap"><table><thead><tr><th>PROJECT</th><th>STATUS</th><th>COMMIT</th><th>CREATED</th><th>URL</th></tr></thead><tbody>{projects.filter((project) => project.deployments[0]).map((project) => { const deployment = project.deployments[0]; return <tr key={deployment.id}><td><b>{project.name}</b><small>{project.repository}</small></td><td><span className={"status " + deployment.status.toLowerCase()}>{deploymentLabel(deployment.status)}</span></td><td>{deployment.commitSha ? deployment.commitSha.slice(0, 7) : "—"}</td><td>{formatTime(deployment.createdAt)}</td><td>{deployment.deploymentUrl ? <a href={deployment.deploymentUrl} target="_blank" rel="noreferrer">Open ↗</a> : "—"}</td></tr>; })}</tbody></table></div>}
+          <div className="panel-heading">
+            <div><h2>{selectedDeployment ? "Deployment details" : "Deployment history"}</h2><p className="muted">{selectedDeployment ? "Inspect commit, runtime information and build output." : "Every deployment attempt across your workspace."}</p></div>
+            <div className="header-actions">
+              {selectedDeployment && <button className="secondary" onClick={() => setSelectedDeployment(null)}>← Back to history</button>}
+              <button className="secondary" onClick={() => { setSelectedDeployment(null); void loadDashboard(); }} disabled={loading}>Refresh <ArrowUpRight size={14} /></button>
+            </div>
+          </div>
+          {selectedDeployment ? (
+            <div className="deployment-detail">
+              <div className="detail-grid">
+                <article><span>PROJECT</span><b>{selectedDeployment.project?.name ?? "Project"}</b><small>{selectedDeployment.project?.repository}</small></article>
+                <article><span>STATUS</span><b><span className={"status " + selectedDeployment.status.toLowerCase()}>{deploymentLabel(selectedDeployment.status)}</span></b><small>{selectedDeployment.project?.branch}</small></article>
+                <article><span>COMMIT</span><b className="mono">{selectedDeployment.commitSha ?? "—"}</b><small>{selectedDeployment.commitSha?.slice(0, 7) ?? "Commit unavailable"}</small></article>
+                <article><span>CREATED</span><b>{formatTime(selectedDeployment.createdAt)}</b><small>Started: {formatTime(selectedDeployment.startedAt)}</small></article>
+                <article><span>FINISHED</span><b>{formatTime(selectedDeployment.finishedAt)}</b><small>{selectedDeployment.finishedAt && selectedDeployment.startedAt ? "Completed" : "Not completed"}</small></article>
+                <article><span>CONTAINER</span><b className="mono">{selectedDeployment.containerId?.slice(0, 12) ?? "—"}</b><small>Port: {selectedDeployment.hostPort ?? "—"}</small></article>
+              </div>
+              {selectedDeployment.deploymentUrl && <p className="deployment-link"><a href={selectedDeployment.deploymentUrl} target="_blank" rel="noreferrer">Open running deployment ↗</a></p>}
+              <div className="logs-panel"><div className="panel-heading"><div><h2>Build logs</h2><p className="muted">Output captured by the deployment worker.</p></div></div><pre>{selectedDeployment.buildLogs?.trim() || "No build logs were recorded for this deployment."}</pre></div>
+            </div>
+          ) : (
+            <>
+              <div className="filters">
+                <label>Project<select value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}><option value="">All projects</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
+                <label>Status<select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">All statuses</option>{["QUEUED","BUILDING","BUILT","DEPLOYING","SUCCESS","FAILED","CANCELLED"].map((status) => <option key={status} value={status}>{deploymentLabel(status)}</option>)}</select></label>
+                <span className="muted">{deployments.length} deployment{deployments.length === 1 ? "" : "s"} loaded (maximum 100)</span>
+              </div>
+              {loading ? <div className="empty">Loading deployment history…</div> : deployments.length === 0 ? <div className="empty"><Rocket size={22}/><b>No matching deployments</b><span>Try changing the filters or trigger a new deployment.</span></div> : <div className="table-wrap"><table><thead><tr><th>PROJECT</th><th>STATUS</th><th>COMMIT</th><th>CREATED</th><th>FINISHED</th><th></th></tr></thead><tbody>{deployments.map((deployment) => <tr key={deployment.id}><td><b>{deployment.project?.name ?? "Project"}</b><small>{deployment.project?.repository}</small></td><td><span className={"status " + deployment.status.toLowerCase()}>{deploymentLabel(deployment.status)}</span></td><td className="mono">{deployment.commitSha?.slice(0, 7) ?? "—"}</td><td>{formatTime(deployment.createdAt)}</td><td>{formatTime(deployment.finishedAt)}</td><td><button className="text-button" onClick={() => void openDeployment(deployment.id)}>Details →</button></td></tr>)}</tbody></table></div>}
+            </>
+          )}
         </section>}
         {view === "projects" && <section className="panel page-panel">
           <div className="panel-heading"><div><h2>Workspace projects</h2><p className="muted">All repositories registered in the selected workspace.</p></div><button className="primary" onClick={() => setModal("project")} disabled={!selectedWorkspaceId}><Plus size={15}/>New project</button></div>
