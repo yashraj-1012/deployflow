@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { asyncRoute } from "../lib/async-route.js";
 import { getRouteParam } from "../lib/route-param.js";
+import { enqueueRollback } from "../lib/deployment-queue.js";
 
 const router = Router();
 
@@ -115,6 +116,96 @@ router.get(
     }
 
     res.json({ data: deployment });
+  }),
+);
+
+
+router.post(
+  "/:deploymentId/rollback",
+  asyncRoute(async (req, res) => {
+    const deploymentId = getRouteParam(req, "deploymentId");
+    const source = await prisma.deployment.findUnique({
+      where: { id: deploymentId },
+      include: {
+        project: {
+          select: {
+            id: true,
+            repository: true,
+            branch: true,
+            workspaceId: true,
+          },
+        },
+      },
+    });
+
+    if (!source) {
+      res.status(404).json({ error: "DEPLOYMENT_NOT_FOUND" });
+      return;
+    }
+    if (source.status !== "SUCCESS" || !source.imageDigest) {
+      res.status(409).json({ error: "ROLLBACK_REQUIRES_SUCCESSFUL_IMAGE" });
+      return;
+    }
+
+    const previous = await prisma.deployment.findFirst({
+      where: {
+        projectId: source.projectId,
+        status: "SUCCESS",
+        containerId: { not: null },
+      },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, containerId: true },
+    });
+
+    if (!previous?.containerId) {
+      res.status(409).json({ error: "NO_ACTIVE_DEPLOYMENT_TO_REPLACE" });
+      return;
+    }
+    if (previous.id === source.id) {
+      res.status(409).json({ error: "DEPLOYMENT_ALREADY_CURRENT" });
+      return;
+    }
+
+    const rollback = await prisma.deployment.create({
+      data: {
+        projectId: source.projectId,
+        status: "QUEUED",
+        commitSha: source.commitSha,
+        imageDigest: source.imageDigest,
+        buildLogs: `Rollback requested to deployment ${source.id}. Waiting for worker.`,
+      },
+    });
+
+    try {
+      await enqueueRollback({
+        deploymentId: rollback.id,
+        projectId: source.projectId,
+        commitSha: source.commitSha ?? "0000000000000000000000000000000000000000",
+        repository: source.project.repository,
+        branch: source.project.branch,
+        imageId: source.imageDigest,
+        rollbackFromDeploymentId: source.id,
+        previousContainerId: previous.containerId,
+      });
+    } catch (error) {
+      await prisma.deployment.update({
+        where: { id: rollback.id },
+        data: {
+          status: "FAILED",
+          buildLogs: "Rollback could not be queued. Please retry.",
+          finishedAt: new Date(),
+        },
+      });
+      throw error;
+    }
+
+    res.status(202).json({
+      data: {
+        deploymentId: rollback.id,
+        rollbackFromDeploymentId: source.id,
+        status: rollback.status,
+      },
+    });
   }),
 );
 
