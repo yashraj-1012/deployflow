@@ -18,6 +18,9 @@ interface DeploymentJobData {
   commitSha: string;
   repository: string;
   branch: string;
+  imageId?: string;
+  rollbackFromDeploymentId?: string;
+  previousContainerId?: string;
 }
 
 const connection = new Redis(
@@ -56,10 +59,23 @@ const worker = new Worker<DeploymentJobData>(
     );
 
     try {
-      const result = await buildDeploymentImage({
-        deploymentId,
-        repository,
-        commitSha,
+      const result = job.data.imageId
+        ? {
+            imageId: job.data.imageId,
+            logs: `Rollback: reusing image from deployment ${job.data.rollbackFromDeploymentId}. No source rebuild performed.`,
+          }
+        : await buildDeploymentImage({
+            deploymentId,
+            repository,
+            commitSha,
+          });
+
+      // Confirm the stored image still exists before changing deployment state.
+      await new Promise<void>((resolve, reject) => {
+        const { spawn } = require("node:child_process") as typeof import("node:child_process");
+        const inspect = spawn("docker", ["image", "inspect", result.imageId], { stdio: "ignore" });
+        inspect.once("error", reject);
+        inspect.once("close", (code) => code === 0 ? resolve() : reject(new Error("Rollback image is no longer available locally.")));
       });
 
       await prisma.deployment.update({
@@ -72,7 +88,7 @@ const worker = new Worker<DeploymentJobData>(
       });
 
       console.log(
-        `Image built for deployment ${deploymentId}: ${result.imageId}`,
+        `Image ready for deployment ${deploymentId}: ${result.imageId}`,
       );
 
       await prisma.deployment.update({
@@ -100,6 +116,7 @@ const worker = new Worker<DeploymentJobData>(
         deploymentId,
         result.imageId,
         environment,
+        job.data.previousContainerId,
       );
 
       await prisma.deployment.update({
