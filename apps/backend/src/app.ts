@@ -10,6 +10,7 @@ import projectsRouter from "./routes/projects.js";
 import githubRouter from "./routes/github.js";
 import webhooksRouter from "./routes/webhooks.js";
 import environmentVariablesRouter from "./routes/environment-variables.js";
+import deploymentsRouter from "./routes/deployments.js";
 
 export const app = express();
 
@@ -33,6 +34,7 @@ app.get("/api/health", (_req, res) => {
 
 app.use("/api/workspaces", workspacesRouter);
 app.use("/api/projects", projectsRouter);
+app.use("/api/deployments", deploymentsRouter);
 app.use("/api/github", githubRouter);
 app.use("/api/webhooks", webhooksRouter);
 
