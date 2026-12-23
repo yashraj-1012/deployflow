@@ -123,6 +123,76 @@ describe("DeployFlow API integration", () => {
     expect(response.body.error).toBe("VALIDATION_ERROR");
   });
 
+  it("lists deployment history with project and status filters", async () => {
+    const project = await prisma.project.create({
+      data: {
+        name: "Deployment History Project",
+        repository: "yashraj-1012/deployflow",
+        branch: "main",
+        workspaceId,
+      },
+    });
+
+    await prisma.deployment.createMany({
+      data: [
+        { projectId: project.id, status: "SUCCESS", commitSha: "a".repeat(40), buildLogs: "Build completed" },
+        { projectId: project.id, status: "FAILED", commitSha: "b".repeat(40), buildLogs: "Build failed" },
+      ],
+    });
+
+    const all = await request(app)
+      .get("/api/deployments")
+      .query({ workspaceId, limit: 10 });
+    expect(all.status).toBe(200);
+    expect(all.body.data).toHaveLength(2);
+    expect(all.body.data[0].project.name).toBe("Deployment History Project");
+    expect(all.body.pagination.total).toBe(2);
+
+    const failed = await request(app)
+      .get("/api/deployments")
+      .query({ workspaceId, status: "FAILED" });
+    expect(failed.status).toBe(200);
+    expect(failed.body.data).toHaveLength(1);
+    expect(failed.body.data[0].status).toBe("FAILED");
+  });
+
+  it("returns deployment details including captured build logs", async () => {
+    const project = await prisma.project.create({
+      data: {
+        name: "Deployment Detail Project",
+        repository: "yashraj-1012/deployflow",
+        branch: "main",
+        workspaceId,
+      },
+    });
+    const deployment = await prisma.deployment.create({
+      data: {
+        projectId: project.id,
+        status: "FAILED",
+        commitSha: "c".repeat(40),
+        buildLogs: "Docker build failed",
+      },
+    });
+
+    const response = await request(app).get("/api/deployments/" + deployment.id);
+    expect(response.status).toBe(200);
+    expect(response.body.data.id).toBe(deployment.id);
+    expect(response.body.data.project.id).toBe(project.id);
+    expect(response.body.data.buildLogs).toContain("Docker build failed");
+  });
+
+  it("validates deployment history filters and missing deployment details", async () => {
+    const invalid = await request(app)
+      .get("/api/deployments")
+      .query({ workspaceId, status: "UNKNOWN" });
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.error).toBe("VALIDATION_ERROR");
+
+    const missing = await request(app).get("/api/deployments/not-a-deployment");
+    expect(missing.status).toBe(404);
+    expect(missing.body.error).toBe("DEPLOYMENT_NOT_FOUND");
+  });
+
   it("creates, lists, updates, and deletes encrypted project environment variables", async () => {
     const created = await request(app)
       .post("/api/projects/workspace/" + workspaceId)
