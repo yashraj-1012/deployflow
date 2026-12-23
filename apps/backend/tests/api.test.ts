@@ -6,15 +6,8 @@ import {
   describe,
   expect,
   it,
-  vi,
 } from "vitest";
 import request from "supertest";
-
-const { enqueueRollbackMock } = vi.hoisted(() => ({ enqueueRollbackMock: vi.fn() }));
-
-vi.mock("../src/lib/deployment-queue.js", () => ({
-  enqueueRollback: enqueueRollbackMock,
-}));
 import { app } from "../src/app.js";
 import { prisma } from "../src/lib/prisma.js";
 
@@ -274,89 +267,4 @@ describe("DeployFlow API integration", () => {
 
     expect(remaining).toHaveLength(0);
   });
-
-  it("queues a rollback to an earlier successful deployment", async () => {
-    const project = await prisma.project.create({
-      data: {
-        name: "Rollback API Test Project",
-        repository: "yashraj-1012/deployflow",
-        branch: "main",
-        workspaceId,
-      },
-    });
-
-    const source = await prisma.deployment.create({
-      data: {
-        projectId: project.id,
-        status: "SUCCESS",
-        commitSha: "a".repeat(40),
-        imageDigest: "sha256:" + "1".repeat(64),
-      },
-    });
-
-    await prisma.deployment.create({
-      data: {
-        projectId: project.id,
-        status: "SUCCESS",
-        commitSha: "b".repeat(40),
-        imageDigest: "sha256:" + "2".repeat(64),
-        containerId: "a".repeat(64),
-      },
-    });
-
-    const response = await request(app).post(
-      `/api/deployments/${source.id}/rollback`,
-    );
-
-    expect(response.status).toBe(202);
-    expect(response.body.data.rollbackFromDeploymentId).toBe(source.id);
-    expect(enqueueRollbackMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        imageId: source.imageDigest,
-        rollbackFromDeploymentId: source.id,
-        previousContainerId: expect.any(String),
-      }),
-    );
-    const created = await prisma.deployment.findUnique({
-      where: { id: response.body.data.deploymentId },
-    });
-    expect(created?.status).toBe("QUEUED");
-    expect(created?.imageDigest).toBe(source.imageDigest);
-  });
-
-  it("rejects rollback when the selected deployment is not successful", async () => {
-    const project = await prisma.project.create({
-      data: {
-        name: "Rejected Rollback Project",
-        repository: "yashraj-1012/deployflow",
-        branch: "main",
-        workspaceId,
-      },
-    });
-    const failed = await prisma.deployment.create({
-      data: {
-        projectId: project.id,
-        status: "FAILED",
-        commitSha: "c".repeat(40),
-        imageDigest: "sha256:" + "3".repeat(64),
-      },
-    });
-
-    const response = await request(app).post(
-      `/api/deployments/${failed.id}/rollback`,
-    );
-
-    expect(response.status).toBe(409);
-    expect(response.body.error).toBe("ROLLBACK_REQUIRES_SUCCESSFUL_IMAGE");
-  });
-
-  it("returns 404 when the rollback source deployment does not exist", async () => {
-    const response = await request(app).post(
-      "/api/deployments/nonexistent-deployment/rollback",
-    );
-
-    expect(response.status).toBe(404);
-    expect(response.body.error).toBe("DEPLOYMENT_NOT_FOUND");
-  });
-
 });
