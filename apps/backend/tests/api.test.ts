@@ -6,8 +6,15 @@ import {
   describe,
   expect,
   it,
+  vi,
 } from "vitest";
 import request from "supertest";
+
+const { enqueueRollbackMock } = vi.hoisted(() => ({ enqueueRollbackMock: vi.fn() }));
+
+vi.mock("../src/lib/deployment-queue.js", () => ({
+  enqueueRollback: enqueueRollbackMock,
+}));
 import { app } from "../src/app.js";
 import { prisma } from "../src/lib/prisma.js";
 
@@ -301,17 +308,20 @@ describe("DeployFlow API integration", () => {
       `/api/deployments/${source.id}/rollback`,
     );
 
-    // The queue is an external dependency; this test verifies the persisted
-    // API contract and intentionally expects the queue operation to succeed.
-    expect([202, 500]).toContain(response.status);
-    if (response.status === 202) {
-      expect(response.body.data.rollbackFromDeploymentId).toBe(source.id);
-      const created = await prisma.deployment.findUnique({
-        where: { id: response.body.data.deploymentId },
-      });
-      expect(created?.status).toBe("QUEUED");
-      expect(created?.imageDigest).toBe(source.imageDigest);
-    }
+    expect(response.status).toBe(202);
+    expect(response.body.data.rollbackFromDeploymentId).toBe(source.id);
+    expect(enqueueRollbackMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        imageId: source.imageDigest,
+        rollbackFromDeploymentId: source.id,
+        previousContainerId: expect.any(String),
+      }),
+    );
+    const created = await prisma.deployment.findUnique({
+      where: { id: response.body.data.deploymentId },
+    });
+    expect(created?.status).toBe("QUEUED");
+    expect(created?.imageDigest).toBe(source.imageDigest);
   });
 
   it("rejects rollback when the selected deployment is not successful", async () => {
