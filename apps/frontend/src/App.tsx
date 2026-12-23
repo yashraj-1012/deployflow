@@ -19,6 +19,7 @@ import {
   getWorkspaces,
   getDeployments,
   getDeployment,
+  rollbackDeployment,
   getGitHubBranches,
   getGitHubRepository,
   type GitHubBranch,
@@ -55,6 +56,8 @@ export default function App() {
   const [statusFilter, setStatusFilter] = useState("");
   const [projectFilter, setProjectFilter] = useState("");
   const [loadingDeployment, setLoadingDeployment] = useState(false);
+  const [rollingBack, setRollingBack] = useState(false);
+  const [successMessage, setSuccessMessage] = useState("");
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -117,6 +120,7 @@ export default function App() {
   }, [view, selectedWorkspaceId, statusFilter, projectFilter, deploymentPage]);
 
   async function openDeployment(deploymentId: string) {
+    setSuccessMessage("");
     setLoadingDeployment(true);
     setError("");
     try {
@@ -158,6 +162,28 @@ export default function App() {
       setError(err instanceof Error ? err.message : "Unable to load projects.");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleRollback() {
+    if (!selectedDeployment || selectedDeployment.status !== "SUCCESS") return;
+    const confirmed = window.confirm(
+      "Roll back this project to the selected successful deployment? A new deployment will be created. The current container will be replaced only after the rollback passes its health check.",
+    );
+    if (!confirmed) return;
+
+    setRollingBack(true);
+    setError("");
+    setSuccessMessage("");
+    try {
+      const result = await rollbackDeployment(selectedDeployment.id);
+      setSuccessMessage(`Rollback queued successfully. New deployment: ${result.deploymentId}`);
+      setSelectedDeployment(await getDeployment(result.deploymentId));
+      setDeploymentPage(0);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Unable to queue rollback.");
+    } finally {
+      setRollingBack(false);
     }
   }
 
@@ -265,6 +291,7 @@ export default function App() {
         </header>
 
         {error && <div className="alert" role="alert">{error}</div>}
+        {successMessage && <div className="success-message" role="status">{successMessage}</div>}
 
         {view === "overview" && <>
         <section className="stats">
@@ -354,6 +381,14 @@ export default function App() {
                 <article><span>CONTAINER</span><b className="mono">{selectedDeployment.containerId?.slice(0, 12) ?? "—"}</b><small>Port: {selectedDeployment.hostPort ?? "—"}</small></article>
               </div>
               {selectedDeployment.deploymentUrl && <p className="deployment-link"><a href={selectedDeployment.deploymentUrl} target="_blank" rel="noreferrer">Open running deployment ↗</a></p>}
+              {selectedDeployment.status === "SUCCESS" && selectedDeployment.imageDigest && (
+                <div className="rollback-actions">
+                  <button className="secondary" onClick={() => void handleRollback()} disabled={rollingBack}>
+                    {rollingBack ? "Queueing rollback…" : "↶ Roll back to this deployment"}
+                  </button>
+                  <small>Uses the saved Docker image. The active container is replaced only after the new one passes its health check.</small>
+                </div>
+              )}
               <div className="logs-panel"><div className="panel-heading"><div><h2>Build logs</h2><p className="muted">Output captured by the deployment worker.</p></div></div><pre>{selectedDeployment.buildLogs?.trim() || "No build logs were recorded for this deployment."}</pre></div>
             </div>
           ) : (
