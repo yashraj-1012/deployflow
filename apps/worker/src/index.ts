@@ -1,5 +1,6 @@
 import dotenv from "dotenv";
 import { resolve } from "node:path";
+import { spawn } from "node:child_process";
 import { Redis } from "ioredis";
 import { Worker, type Job } from "bullmq";
 import { PrismaClient } from "@prisma/client";
@@ -72,10 +73,15 @@ const worker = new Worker<DeploymentJobData>(
 
       // Confirm the stored image still exists before changing deployment state.
       await new Promise<void>((resolve, reject) => {
-        const { spawn } = require("node:child_process") as typeof import("node:child_process");
-        const inspect = spawn("docker", ["image", "inspect", result.imageId], { stdio: "ignore" });
+        const inspect = spawn("docker", ["image", "inspect", result.imageId], {
+          stdio: "ignore",
+          windowsHide: true,
+        });
         inspect.once("error", reject);
-        inspect.once("close", (code) => code === 0 ? resolve() : reject(new Error("Rollback image is no longer available locally.")));
+        inspect.once("close", (code) => {
+          if (code === 0) resolve();
+          else reject(new Error("Rollback image is no longer available locally."));
+        });
       });
 
       await prisma.deployment.update({
