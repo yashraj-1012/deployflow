@@ -7,6 +7,9 @@ export interface DeploymentJobData {
   commitSha: string;
   repository: string;
   branch: string;
+  imageId?: string;
+  rollbackFromDeploymentId?: string;
+  previousContainerId?: string;
 }
 
 const connection = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", {
@@ -25,4 +28,11 @@ export const deploymentQueue = new Queue<DeploymentJobData>("deployment-queue", 
 
 export async function enqueueDeployment(data: DeploymentJobData) {
   return deploymentQueue.add("deploy", data, { jobId: data.deploymentId });
+}
+
+export async function enqueueRollback(data: DeploymentJobData) {
+  if (!data.imageId || !data.rollbackFromDeploymentId) {
+    throw new Error("Rollback image and source deployment are required.");
+  }
+  return deploymentQueue.add("rollback", data, { jobId: data.deploymentId });
 }
