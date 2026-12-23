@@ -231,6 +231,7 @@ export async function runDeploymentContainer(
   deploymentId: string,
   imageId: string,
   environment: Record<string, string> = {},
+  previousContainerId?: string,
 ): Promise<RuntimeResult> {
   const safeId = deploymentId.toLowerCase();
   const containerName = `deployflow-${safeId}`;
@@ -312,6 +313,13 @@ export async function runDeploymentContainer(
     const hostPort = Number(match[1]);
 
     await waitForTcp(hostPort);
+
+    // Replace the previous container only after the new container is reachable.
+    if (previousContainerId && /^[a-f0-9]{12,64}$/i.test(previousContainerId)) {
+      await runCommand("docker", ["rm", "--force", previousContainerId], tmpdir()).catch(
+        () => ({ output: "" }),
+      );
+    }
 
     return {
       containerId,
