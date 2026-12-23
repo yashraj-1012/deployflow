@@ -14,6 +14,13 @@ export interface Workspace {
 
 export interface Deployment {
   id: string;
+  projectId?: string;
+  project?: { id: string; name: string; repository: string; branch: string; workspaceId: string };
+  buildLogs?: string | null;
+  imageDigest?: string | null;
+  containerId?: string | null;
+  startedAt?: string | null;
+  finishedAt?: string | null;
   status: "QUEUED" | "BUILDING" | "BUILT" | "DEPLOYING" | "SUCCESS" | "FAILED" | "CANCELLED";
   commitSha?: string | null;
   deploymentUrl?: string | null;
@@ -116,6 +123,34 @@ export async function getGitHubBranches(repository: string) {
   const [owner, name] = repository.split("/");
   const result = await request<ApiEnvelope<GitHubBranch[]>>(
     `/github/repos/${encodeURIComponent(owner)}/${encodeURIComponent(name)}/branches`,
+  );
+  return result.data;
+}
+
+
+export interface DeploymentListResult {
+  deployments: Deployment[];
+  pagination: { total: number; limit: number; offset: number; hasMore: boolean };
+}
+
+export async function getDeployments(
+  workspaceId: string,
+  filters: { projectId?: string; status?: Deployment["status"]; limit?: number; offset?: number } = {},
+) {
+  const params = new URLSearchParams({ workspaceId });
+  if (filters.projectId) params.set("projectId", filters.projectId);
+  if (filters.status) params.set("status", filters.status);
+  params.set("limit", String(filters.limit ?? 50));
+  params.set("offset", String(filters.offset ?? 0));
+  const result = await request<ApiEnvelope<Deployment[]> & { pagination: DeploymentListResult["pagination"] }>(
+    `/deployments?${params.toString()}`,
+  );
+  return { deployments: result.data, pagination: result.pagination };
+}
+
+export async function getDeployment(deploymentId: string) {
+  const result = await request<ApiEnvelope<Deployment>>(
+    `/deployments/${encodeURIComponent(deploymentId)}`,
   );
   return result.data;
 }
