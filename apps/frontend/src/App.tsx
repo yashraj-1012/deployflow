@@ -49,6 +49,8 @@ export default function App() {
   const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [deployments, setDeployments] = useState<Deployment[]>([]);
+  const [deploymentPagination, setDeploymentPagination] = useState({ total: 0, limit: 10, offset: 0, hasMore: false });
+  const [deploymentPage, setDeploymentPage] = useState(0);
   const [selectedDeployment, setSelectedDeployment] = useState<Deployment | null>(null);
   const [statusFilter, setStatusFilter] = useState("");
   const [projectFilter, setProjectFilter] = useState("");
@@ -99,16 +101,20 @@ export default function App() {
     getDeployments(selectedWorkspaceId, {
       status: statusFilter ? statusFilter as Deployment["status"] : undefined,
       projectId: projectFilter || undefined,
-      limit: 100,
+      limit: deploymentPagination.limit,
+      offset: deploymentPage * deploymentPagination.limit,
     }).then((result) => {
-      if (!cancelled) setDeployments(result.deployments);
+      if (!cancelled) {
+        setDeployments(result.deployments);
+        setDeploymentPagination(result.pagination);
+      }
     }).catch((err) => {
       if (!cancelled) setError(err instanceof Error ? err.message : "Unable to load deployment history.");
     }).finally(() => {
       if (!cancelled) setLoading(false);
     });
     return () => { cancelled = true; };
-  }, [view, selectedWorkspaceId, statusFilter, projectFilter]);
+  }, [view, selectedWorkspaceId, statusFilter, projectFilter, deploymentPage]);
 
   async function openDeployment(deploymentId: string) {
     setLoadingDeployment(true);
@@ -351,11 +357,19 @@ export default function App() {
           ) : (
             <>
               <div className="filters">
-                <label>Project<select value={projectFilter} onChange={(event) => setProjectFilter(event.target.value)}><option value="">All projects</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
-                <label>Status<select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">All statuses</option>{["QUEUED","BUILDING","BUILT","DEPLOYING","SUCCESS","FAILED","CANCELLED"].map((status) => <option key={status} value={status}>{deploymentLabel(status)}</option>)}</select></label>
-                <span className="muted">{deployments.length} deployment{deployments.length === 1 ? "" : "s"} loaded (maximum 100)</span>
+                <label>Project<select value={projectFilter} onChange={(event) => { setProjectFilter(event.target.value); setDeploymentPage(0); }}><option value="">All projects</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
+                <label>Status<select value={statusFilter} onChange={(event) => { setStatusFilter(event.target.value); setDeploymentPage(0); }}><option value="">All statuses</option>{["QUEUED","BUILDING","BUILT","DEPLOYING","SUCCESS","FAILED","CANCELLED"].map((status) => <option key={status} value={status}>{deploymentLabel(status)}</option>)}</select></label>
+                <span className="muted">{deploymentPagination.total} deployment{deploymentPagination.total === 1 ? "" : "s"} total</span>
               </div>
               {loading ? <div className="empty">Loading deployment history…</div> : deployments.length === 0 ? <div className="empty"><Rocket size={22}/><b>No matching deployments</b><span>Try changing the filters or trigger a new deployment.</span></div> : <div className="table-wrap"><table><thead><tr><th>PROJECT</th><th>STATUS</th><th>COMMIT</th><th>CREATED</th><th>FINISHED</th><th></th></tr></thead><tbody>{deployments.map((deployment) => <tr key={deployment.id}><td><b>{deployment.project?.name ?? "Project"}</b><small>{deployment.project?.repository}</small></td><td><span className={"status " + deployment.status.toLowerCase()}>{deploymentLabel(deployment.status)}</span></td><td className="mono">{deployment.commitSha?.slice(0, 7) ?? "—"}</td><td>{formatTime(deployment.createdAt)}</td><td>{formatTime(deployment.finishedAt)}</td><td><button className="text-button" onClick={() => void openDeployment(deployment.id)}>Details →</button></td></tr>)}</tbody></table></div>}
+              {!loading && deploymentPagination.total > 0 && <div className="pagination">
+                <span className="muted">Showing {deploymentPagination.offset + 1}–{deploymentPagination.offset + deployments.length} of {deploymentPagination.total}</span>
+                <div className="header-actions">
+                  <button className="secondary" onClick={() => setDeploymentPage((page) => Math.max(0, page - 1))} disabled={deploymentPage === 0}>Previous</button>
+                  <span className="page-indicator">Page {deploymentPage + 1} of {Math.max(1, Math.ceil(deploymentPagination.total / deploymentPagination.limit))}</span>
+                  <button className="secondary" onClick={() => setDeploymentPage((page) => page + 1)} disabled={!deploymentPagination.hasMore}>Next</button>
+                </div>
+              </div>}
             </>
           )}
         </section>}
