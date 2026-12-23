@@ -148,6 +148,8 @@ export default function App() {
 
   async function handleWorkspaceChange(id: string) {
     setSelectedWorkspaceId(id);
+    setDeploymentPage(0);
+    setSelectedDeployment(null);
     setLoading(true);
     setError("");
     try {
